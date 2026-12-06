@@ -28,7 +28,7 @@ Compared with Random Forest, XGBoost:
 - reduced unnecessary-surgery predictions from 28 to 12 (57% fewer)
 
 ## Files
-- `Appendicitis Project.R`: data preparation, models and evaluation
+- `Appendicitis Project.Rmd`: data preparation, models and evaluation
 - `report.pdf`: full written report
 - `figures/`: ROC curves and confusion matrices
 
