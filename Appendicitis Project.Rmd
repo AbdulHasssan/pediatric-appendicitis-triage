@@ -1,0 +1,121 @@
+```{r}
+set.seed(7867192)
+#install.packages("randomForest")
+library(rpart.plot)
+library(readxl)
+library(randomForest)
+data <- readxl::read_excel("data.xlsx")
+data_cleaned=data[,(names(data) %in% c("Age","BMI","Height","Weight","Alvarado_Score","Paedriatic_Appendicitis_Score","Appendix_Diameter","Body_Temperature","WBC_Count","Neutrophil_Percentage","RBC_Count","Hemoglobin","RDW","Thrombocyte_Count","Ketones_in_Urine","RBC_in_Urine","WBC_in_Urine","CRP","Stool","Peritonitis","Dysuria","US_Performed","Management"))]
+data_cleaned[] = lapply(data_cleaned, function(col) {
+  if (is.character(col)) as.factor(col) else col
+})
+data_cleaned$BMI=as.numeric(data_cleaned$BMI)
+data_cleaned$Management=ifelse(data_cleaned$Management=="conservative",0,1)
+cols=names(data_cleaned)
+
+for(col in cols[cols!="Management"]){
+  if(is.numeric(data_cleaned[[col]])){
+    data_cleaned[[col]][is.na(data_cleaned[[col]])]=mean(data_cleaned[[col]],na.rm=TRUE)
+  }
+  if(is.factor(data_cleaned[[col]])){
+    data_cleaned[[col]][is.na(data_cleaned[[col]])]=names(which.max(table(data_cleaned[[col]])))
+  }
+}
+data_cleaned=data_cleaned[!is.na(data_cleaned$Management),]
+data_cleaned$Management = as.factor(data_cleaned$Management)
+n=nrow(data_cleaned)
+train.elements=sample(1:n,floor(0.3*n))
+train=data_cleaned[train.elements,]
+test=data_cleaned[-train.elements,]
+
+
+rf.out=randomForest(Management~., data=train)
+rf.fit=predict(rf.out,newdata=test,type="class")
+table(rf.fit,test$Management)
+
+rf.err=1-mean(rf.fit==test$Management)
+rf.err
+
+
+```
+
+```{r}
+#install.packages("gbm")
+library("gbm")
+
+
+#imputing the data
+
+train$Management = as.numeric(as.character(train$Management))
+test$Management = as.numeric(as.character(test$Management))
+gbm.out=gbm(Management~., data=train,distribution="bernoulli")
+gbm.fit=predict(gbm.out,newdata=test,type="response")
+gbm.prob=ifelse(gbm.fit>0.5, 1,0)
+
+table(gbm.prob,test$Management)
+gbm.err=1-mean(gbm.prob==test$Management)
+gbm.err
+
+```
+
+```{r}
+#install.packages("xgboost")
+library(xgboost)
+
+train_matrix=model.matrix(~.-Management-1,data=train)
+test_matrix=model.matrix(~.-Management-1,data=test)
+
+xg.out=xgboost(train_matrix,label=train$Management,nrounds=2,objective="binary:logistic")
+xg.fit=predict(xg.out,newdata=test_matrix)
+xg.prob=ifelse(xg.fit>0.5,1,0)
+table(xg.prob,test$Management)
+xg.err=1-mean(xg.prob==test$Management)
+xg.err
+
+```
+
+
+```{r}
+#ROC
+my.ROC = function(model, y, I = 100)
+{
+  num.N = sum(y == 0)
+  num.P = sum(y == 1)
+  FPR.vec = c()
+  Sen.vec = c()
+  for(i in 1:(I + 1))
+  {
+    threshold = i/I - 1/I
+    FPR.vec[i] = sum(model[which(y == 0)] >= threshold)/num.N
+    Sen.vec[i] = sum(model[which(y == 1)] >= threshold)/num.P
+  }
+  
+  return(list(FPR = FPR.vec, Sen = Sen.vec))
+}
+rf.probabilities=predict(rf.out,newdata=test,type="prob")
+roc.rf=my.ROC(rf.probabilities[,2],test$Management)
+roc.gbm=my.ROC(gbm.fit,test$Management)
+roc.xg=my.ROC(xg.fit,test$Management)
+
+plot(roc.gbm$FPR, roc.gbm$Sen, type = 'l', lwd = 3, 
+     xlab = "FPR = 1 - Specificity", ylab = "Sensitivity = 1 - FNR")
+lines(roc.xg$FPR, roc.xg$Sen, lwd = 3, col = "blue")
+lines(roc.rf$FPR, roc.rf$Sen, lwd = 3, col = "red")
+legend("bottomright",legend=c("Gradeint Tree","XG Boost"," Random Forest"), col=c("black","blue","red"),lwd=3)
+
+#AUC
+my.AUC = function(model, y)
+{
+  ROC = my.ROC(model, y)
+  ROC.fun = approxfun(ROC$FPR, ROC$Sen)
+  return(integrate(ROC.fun, lower = 0.0001, upper = 0.9999)[[1]])
+}
+auc.rf=my.AUC(rf.probabilities[,2],test$Management)
+auc.gbm=my.AUC(gbm.fit,test$Management)
+auc.xg=my.AUC(xg.fit,test$Management)
+
+auc.gbm
+auc.rf
+auc.xg
+```
+
